@@ -479,7 +479,7 @@ async function startupGate() {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 560, height: 720, minWidth: 460, minHeight: 560, show: !IS_STARTUP,
+    width: 560, height: 780, minWidth: 460, minHeight: 560, show: !IS_STARTUP,
     title: 'Auto Meet Beta', backgroundColor: '#0b0e16', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
