@@ -4,7 +4,7 @@
   --bg: #070a12;
   --ink: #eef1fb;
   --muted: #a7b2d6;
-  --dim: #6f7ba3;
+  --dim: #8d98c0;
   --glass: rgba(255, 255, 255, .055);
   --glass-2: rgba(255, 255, 255, .09);
   --edge: rgba(255, 255, 255, .10);
@@ -31,7 +31,7 @@
     --bg: #eef1f9;
     --ink: #121832;
     --muted: #4b567c;
-    --dim: #7a84a6;
+    --dim: #5b668c;
     --glass: rgba(255, 255, 255, .62);
     --glass-2: rgba(255, 255, 255, .85);
     --edge: rgba(24, 34, 80, .09);
@@ -112,17 +112,18 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px;
 @keyframes pulse-warm { 0% { box-shadow: 0 0 0 0 rgba(255, 177, 92, .55); } 70% { box-shadow: 0 0 0 9px rgba(255, 177, 92, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 177, 92, 0); } }
 
 /* кільце прогресу */
-.ringwrap { position: relative; width: min(100%, clamp(168px, 30vh, 240px)); aspect-ratio: 1; margin: 14px auto 4px; }
+.ringwrap { position: relative; width: clamp(150px, min(32vh, 100%), 250px); aspect-ratio: 1; margin: 14px auto 4px; container-type: inline-size; }
 .ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
 .ring circle { fill: none; stroke-width: 9; }
 .ring .track { stroke: var(--glass-2); }
 .ring .prog { stroke: url(#rg); stroke-linecap: round; stroke-dasharray: 0 100; transition: stroke-dasharray 1s linear; filter: drop-shadow(0 0 10px color-mix(in oklab, var(--ring-a) 55%, transparent)); }
-.ringin { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
-.timer { font-size: clamp(34px, 9.5vw, 52px); font-weight: 650; letter-spacing: -.035em; line-height: 1; font-variant-numeric: tabular-nums;
+.ringin { position: absolute; inset: 12%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2cqw; text-align: center; }
+.timer { font-size: 25cqw; white-space: nowrap; padding: 0 .04em; font-weight: 650; letter-spacing: -.035em; line-height: 1; font-variant-numeric: tabular-nums;
   background: linear-gradient(180deg, var(--ink), color-mix(in oklab, var(--ink) 62%, var(--ring-a))); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.sub { font-size: 13px; color: var(--muted); }
-.label { margin-top: 12px; font-size: clamp(19px, 4.4vw, 24px); font-weight: 650; letter-spacing: -.015em; line-height: 1.25; text-wrap: balance; max-width: 30ch; }
-.hint { margin-top: 10px; font-size: 12px; color: var(--dim); }
+.timer.long { font-size: 17.5cqw; }
+.sub { font-size: max(11.5px, 5.4cqw); line-height: 1.3; color: var(--muted); white-space: pre-line; }
+.label { margin-top: 12px; font-size: clamp(18px, 4vw, 24px); overflow-wrap: anywhere; font-weight: 650; letter-spacing: -.015em; line-height: 1.25; text-wrap: balance; max-width: 30ch; }
+.hint { margin-top: 10px; font-size: 12.5px; color: var(--dim); }
 
 /* бенто-плитки */
 .bento { display: grid; grid-template-columns: 1.55fr 1fr; gap: 14px; }
@@ -138,7 +139,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px;
 /* ---------- підвал та журнал ---------- */
 .log { max-height: 110px; overflow: auto; margin: 0 20px; padding: 10px 14px; border-radius: 16px; font: 12px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--muted); background: var(--glass); border: 1px solid var(--edge); user-select: text; }
 footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 20px 14px; font-size: 12px; color: var(--dim); }
-button.tiny { padding: 6px; border-radius: 10px; opacity: .45; border-color: transparent; }
+button.tiny { padding: 9px; border-radius: 10px; opacity: .45; border-color: transparent; }
 button.tiny:hover { opacity: 1; }
 button.tiny svg, .ico { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 button.tiny svg { width: 17px; height: 17px; }
@@ -189,14 +190,15 @@ button.acct #acctName { overflow: hidden; text-overflow: ellipsis; white-space: 
 .row input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
 .row .mini { padding: 3px 8px; border-radius: 10px; font-size: 13px; background: transparent; border-color: transparent; backdrop-filter: none; }
 .row .mini:hover { background: var(--glass-2); }
-.menu .add { width: 100%; margin-top: 6px; border-radius: 14px; }
+.row .who, .row .mini, .row label { min-height: 36px; }
+.menu .add { width: 100%; min-height: 40px; margin-top: 6px; border-radius: 14px; }
 .menu .add:disabled { opacity: .45; cursor: default; }
 
 /* ---------- налаштування: плитки з іконками ---------- */
 .dialog.wide { width: min(560px, 100%); }
-.sgroups { overflow: auto; max-height: 76vh; }
+.sgroups { overflow: auto; max-height: 76vh; padding-bottom: 14px; -webkit-mask-image: linear-gradient(#000 calc(100% - 22px), transparent); mask-image: linear-gradient(#000 calc(100% - 22px), transparent); }
 .gtitle { margin: 14px 4px 8px; font-size: 11.5px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
 .tile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 8px 12px; border-radius: 20px; }
 .tile:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -16px rgba(0, 0, 0, .6); }
 .tico { position: relative; width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; margin-bottom: 6px;
@@ -216,13 +218,19 @@ button.acct #acctName { overflow: hidden; text-overflow: ellipsis; white-space: 
 .sfoot { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; flex-direction: row-reverse; }
 
 @media (max-width: 500px) {
-  .bento { grid-template-columns: 1fr; }
+  .bento { grid-template-columns: 1.3fr 1fr; gap: 10px; }
+  main { padding-left: 14px; padding-right: 14px; gap: 10px; }
+  header { padding-left: 14px; padding-right: 14px; }
+  .tile-s { padding: 13px 14px; }
+  .tile-s .v.big { font-size: 34px; }
   button.iconbtn span { display: none; }
   button.iconbtn { padding: 9px; }
 }
-@media (max-height: 600px) { .ringwrap { width: 170px; margin-top: 8px; } .hero { padding: 14px; } }
+@media (max-height: 720px) { .hint { display: none; } .hero { padding: 12px 16px 14px; } .ringwrap { margin-top: 10px; } .label { margin-top: 8px; } button.primary { margin-top: 12px; } }
+@media (max-height: 600px) { .others { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .bg i, .dot, .spinner, .dialog, .menu, .overlay { animation: none !important; }
   .ring .prog { transition: none; }
   * { transition-duration: .01ms !important; }
 }
+@media (max-height: 640px) { .identity { display: none; } .ringwrap { width: clamp(130px, 25vh, 250px); margin-top: 8px; } .tile-s { padding: 11px 14px; } .tile-s .vs { -webkit-line-clamp: 1; } .tile-s .v.big { font-size: 28px; } footer { padding-bottom: 8px; } }

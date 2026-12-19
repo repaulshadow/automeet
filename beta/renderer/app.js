@@ -6,7 +6,8 @@ function fmt(ms) {
   if (ms < 0) ms = 0;
   const t = Math.floor(ms / 1000);
   const p = (n) => String(n).padStart(2, '0');
-  return `${p(Math.floor(t / 3600))}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}`;
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+  return h ? `${h}:${p(m)}:${p(t % 60)}` : `${p(m)}:${p(t % 60)}`;
 }
 
 const RING_MIN_BEFORE = 60; // кільце «заповнюється» за годину до початку пари
@@ -34,7 +35,7 @@ function render() {
   })));
   if (state.phase === 'none' || !state.target) {
     $('phaseText').textContent = state.mode ? 'Пар найближчим часом немає' : 'Потрібне налаштування';
-    $('timer').textContent = '—';
+    $('timer').textContent = '—'; $('timer').classList.remove('long');
     ['label', 'sub', 'next'].forEach((id) => { $(id).textContent = ''; });
     $('nextWhen').textContent = '—';
     $('left').textContent = '0';
@@ -43,9 +44,10 @@ function render() {
   }
   const diff = state.target - Date.now();
   $('timer').textContent = fmt(diff);
+  $('timer').classList.toggle('long', $('timer').textContent.length > 5);
   $('label').textContent = state.label || '';
   const when = !state.dayOffset ? '' : (state.dayOffset === 1 ? 'завтра, ' : state.dayDate + ', ');
-  $('sub').textContent = `Пара №${state.pair} · ${when}${state.startHM}–${state.endHM}`;
+  $('sub').textContent = `Пара №${state.pair}\n${when}${state.startHM}–${state.endHM}`;
   const m = /^(№\d+) о (\d{1,2}:\d{2}) — (.*)$/.exec(state.next || '');
   $('nextWhen').textContent = m ? `${m[2]} · ${m[1]}` : (state.next ? 'Далі' : '—');
   $('next').textContent = m ? m[3] : (state.next || 'Більше пар немає');
