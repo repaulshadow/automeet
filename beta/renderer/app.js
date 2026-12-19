@@ -6,7 +6,16 @@ function fmt(ms) {
   if (ms < 0) ms = 0;
   const t = Math.floor(ms / 1000);
   const p = (n) => String(n).padStart(2, '0');
-  return `${p(Math.floor(t / 3600))}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}`;
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
+  return h ? `${h}:${p(m)}:${p(t % 60)}` : `${p(m)}:${p(t % 60)}`;
+}
+
+const RING_MIN_BEFORE = 60; // кільце «заповнюється» за годину до початку пари
+
+function setRing(frac) {
+  const f = Math.max(0, Math.min(1, frac || 0));
+  $('prog').style.strokeDasharray = `${(f * 100).toFixed(2)} 100`;
+  $('prog').style.opacity = f < 0.004 ? '0' : '1';
 }
 
 function render() {
@@ -26,19 +35,27 @@ function render() {
   })));
   if (state.phase === 'none' || !state.target) {
     $('phaseText').textContent = state.mode ? 'Пар найближчим часом немає' : 'Потрібне налаштування';
-    $('timer').textContent = '--:--:--';
-    ['label', 'sub', 'next', 'left'].forEach((id) => { $(id).textContent = ''; });
+    $('timer').textContent = '—'; $('timer').classList.remove('long');
+    ['label', 'sub', 'next'].forEach((id) => { $(id).textContent = ''; });
+    $('nextWhen').textContent = '—';
+    $('left').textContent = '0';
+    setRing(0);
     return;
   }
   const diff = state.target - Date.now();
   $('timer').textContent = fmt(diff);
+  $('timer').classList.toggle('long', $('timer').textContent.length > 5);
   $('label').textContent = state.label || '';
   const when = !state.dayOffset ? '' : (state.dayOffset === 1 ? 'завтра, ' : state.dayDate + ', ');
-  $('sub').textContent = `Пара №${state.pair} · ${when}${state.startHM}–${state.endHM}`;
-  $('next').textContent = state.next ? 'Далі: ' + state.next : '';
-  $('left').textContent = state.leftToday ? `Пар сьогодні лишилось: ${state.leftToday}` : '';
+  $('sub').textContent = `Пара №${state.pair}\n${when}${state.startHM}–${state.endHM}`;
+  const m = /^(№\d+) о (\d{1,2}:\d{2}) — (.*)$/.exec(state.next || '');
+  $('nextWhen').textContent = m ? `${m[2]} · ${m[1]}` : (state.next ? 'Далі' : '—');
+  $('next').textContent = m ? m[3] : (state.next || 'Більше пар немає');
+  $('left').textContent = state.dayOffset ? '—' : String(state.leftToday ?? 0);
   $('phaseText').textContent = state.phase === 'during' ? 'Йде пара · до завершення'
     : (diff <= 0 ? 'Заходимо…' : 'До початку пари');
+  if (state.phase === 'during' && state.start && state.end > state.start) setRing((Date.now() - state.start) / (state.end - state.start));
+  else setRing(1 - diff / (RING_MIN_BEFORE * 60000));
 }
 
 function addLog(line) {
@@ -256,6 +273,7 @@ document.addEventListener('click', (e) => { if (!$('acctMenu').contains(e.target
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 window.api.onAccounts((a) => { accts = a; renderAccounts(); });
 
+$('logBtn').onclick = () => { $('log').hidden = !$('log').hidden; if (!$('log').hidden) $('log').scrollTop = $('log').scrollHeight; };
 $('subBtn').onclick = () => window.api.command('substitute');
 $('settingsBtn').onclick = () => window.api.command('settings');
 
