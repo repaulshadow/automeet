@@ -395,6 +395,7 @@ function computeStatus(sched, mySched, now, explicit, subs) {
       const left = offset === 0 ? items.filter((x) => x.end > now).length : items.length;
       return {
         phase, target: (phase === 'during' ? it.end : it.start).getTime(),
+        start: it.start.getTime(), end: it.end.getTime(),
         pair: it.pair, label: it.label, startHM: fmtHM(it.start), endHM: fmtHM(it.end),
         dayOffset: offset, dayDate: `${pad(dayDate.getDate())}.${pad(dayDate.getMonth() + 1)}`,
         leftToday: offset === 0 ? left : 0,
