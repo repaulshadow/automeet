@@ -25,7 +25,7 @@ function render() {
     return d;
   })));
   if (state.phase === 'none' || !state.target) {
-    $('phaseText').textContent = state.mode ? 'Пар найближчим часом немає' : 'Потрібне налаштування';
+    $('phaseText').textContent = state.mode ? (state.breakText || 'Пар найближчим часом немає') : 'Потрібне налаштування';
     $('timer').textContent = '--:--:--';
     ['label', 'sub', 'next', 'left'].forEach((id) => { $(id).textContent = ''; });
     return;
@@ -113,6 +113,7 @@ function showChoose(spec) {
 }
 
 const ICONS = {
+  pause: '<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   trash: '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',

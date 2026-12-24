@@ -11,10 +11,11 @@ const L = require('../src/logic');
 
 const flush = () => new Promise((r) => setImmediate(r));
 
-async function simulate({ profile, from, to, subs = [], explicit }) {
+async function simulate({ profile, from, to, subs = [], explicit, pause }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'am-sim-'));
   const store = new Store(dir, path.join(__dirname, '..', '..'));
   if (explicit) store.state.saturdays = explicit;
+  if (pause) store.state.pause = pause;
   profile.map = new Proxy({}, { get: (t, k) => (typeof k === 'string' ? 'http://x/' + k : undefined) });
   store.state.profiles = [profile];
   const asked = [];
@@ -156,4 +157,13 @@ test('два облікових записи одночасно (син і ви�
   // записи не змішуються: кожен рахує за власним розкладом
   const exp = (my) => { let n = 0; for (let d = 0; d < 5; d++) n += Object.keys(my[L.DAYS[d]] || {}).length; return n; };
   assert.strictEqual(a.calls.length, exp(a.mySched));
+});
+
+test('канікули: у дні паузи жодного входу, після неї — як завжди', async () => {
+  const sched = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'schedule.json'), 'utf8'));
+  const group = Object.keys(sched.groups).find((g) => Object.values(sched.groups[g]).every((d) => Object.values(d).every((o) => o.length === 1)));
+  const { calls } = await simulate({ profile: { id: 'p1', enabled: true, mode: 'student', group }, from: MON, to: SUN, pause: { from: '2026-10-19', to: '2026-10-21', name: 'Канікули' } });
+  const n = ['чт', 'пт'].reduce((a, d) => a + Object.keys(sched.groups[group][d] || {}).length, 0);
+  assert.strictEqual(calls.length, n);
+  assert.ok(calls.every((c) => c.at >= new Date(2026, 9, 22).getTime()));
 });

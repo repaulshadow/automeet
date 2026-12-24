@@ -132,3 +132,23 @@ test('leaveTime: виходимо трохи після кінця, але не 
   assert.equal(L.leaveTime({ leave_after_min: 5 }, m(9, 50), [m(9, 50)]), m(9, 50));  // пара впритул: як раніше
   assert.equal(L.leaveTime({ leave_after_min: 0 }, m(9, 50), []), m(9, 50));
 });
+
+test('канікули: межі включно, некоректні записи ігноруються, статус і автозапуск', () => {
+  const sched = { bells: { 1: '08:30' }, groups: {}, breaks: [{ from: '2026-12-28', to: '2027-01-10', name: 'Зимові канікули' }, { from: 'x', to: null }, null] };
+  const my = { пн: { 1: ['A | B'] }, ср: { 1: ['A | B'] } };
+  assert.strictEqual(L.breakOn(sched, new Date(2026, 11, 27)), null);
+  assert.ok(L.breakOn(sched, new Date(2026, 11, 28)) && L.breakOn(sched, new Date(2027, 0, 10, 23, 59)));
+  assert.strictEqual(L.breakOn(sched, new Date(2027, 0, 11)), null);
+  assert.strictEqual(L.breakLabel(sched.breaks[0]), 'Зимові канікули до 10.01');
+  assert.strictEqual(L.computeStatus(sched, my, new Date(2026, 11, 28, 8, 0), {}, []).phase, 'none');
+  const s = L.computeStatus(sched, my, new Date(2027, 0, 8, 8, 0), {}, []);
+  assert.strictEqual(s.dayDate, '11.01');
+  assert.strictEqual(L.pairsLeftToday(sched, my, new Date(2027, 0, 2, 8, 0), {}, []), false); // субота на канікулах: не питаємо
+});
+
+test('дата, введена людиною', () => {
+  const now = new Date(2026, 11, 25, 1, 0);
+  assert.strictEqual(L.isoDate(L.parseUserDate('11.01', now)), '2027-01-11');
+  assert.strictEqual(L.isoDate(L.parseUserDate(' 28.12.2026 ', now)), '2026-12-28');
+  for (const bad of ['31.02', '11', 'abc', '', null, '1.13']) assert.strictEqual(L.parseUserDate(bad, now), null);
+});

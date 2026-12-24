@@ -101,3 +101,7 @@ test('кожна пара кожної групи отримує ненульо�
     assert.ok(e > s && !Number.isNaN(s.getTime()) && !Number.isNaN(e.getTime()));
   }
 });
+
+test('канікули в schedule.json (якщо задані): дати коректні', () => {
+  for (const b of sched.breaks || []) assert.ok(L.parseIso(b.from) && L.parseIso(b.to) && b.from <= b.to, JSON.stringify(b));
+});

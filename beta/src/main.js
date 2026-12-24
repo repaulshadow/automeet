@@ -154,7 +154,10 @@ function begin() {
     e.p = p;
     e.loadProfile();
     if (p.enabled) { if (!e.timer) e.start(); }
-    else { e.stop(); e.shutdown().catch(() => {}); statuses.delete(p.id); }
+    else {
+      if (e.timer) { e.stop(); e.shutdown().catch(() => {}); }
+      statuses.delete(p.id);
+    }
   }
   if (anyEnabled()) { if (blockerId == null) blockerId = powerSaveBlocker.start('prevent-app-suspension'); }
   else if (blockerId != null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
@@ -344,10 +347,45 @@ async function reloadAllAfterScheduleUpdate() {
   pushStatus();
 }
 
+/** Пауза на канікули: до вказаної дати програма не заходить на пари (для всіх облікових записів). */
+async function runPause() {
+  const now = new Date();
+  const active = store.state.pause && store.state.pause.to >= L.isoDate(now) ? store.state.pause : null;
+  const back = (n) => { const d = L.addDays(L.startOfDay(now), n); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const r = await ask({
+    kind: 'choose', title: 'Канікули',
+    text: (active ? `Зараз: ${L.breakLabel(active)} включно.\n\n` : '') + 'Програма не заходитиме на пари, поки не закінчиться пауза. Діє для всіх облікових записів.',
+    items: [
+      ...(active ? [{ value: 'off', label: 'Зняти паузу' }] : []),
+      { value: '7', label: `1 тиждень (знову з ${back(7)})` }, { value: '14', label: `2 тижні (знову з ${back(14)})` },
+      { value: 'date', label: 'Вказати дату першої пари…' },
+    ],
+    timeoutMs: 0,
+  });
+  if (!r) return;
+  if (r.value === 'off') delete store.state.pause;
+  else {
+    let first = r.value === 'date' ? null : L.addDays(L.startOfDay(now), +r.value);
+    while (!first) {
+      const t = await ask({ kind: 'text', title: 'Перший день пар', text: 'З якого дня знову заходити? Наприклад: 11.01' });
+      if (!t) return;
+      const d = L.parseUserDate(t.value, now);
+      if (d && d > now) first = d;
+      else await ask({ kind: 'info', title: 'Не зрозумів дату', text: 'Потрібна майбутня дата у вигляді ДД.ММ або ДД.ММ.РРРР.' });
+    }
+    store.state.pause = { from: L.isoDate(now), to: L.isoDate(L.addDays(first, -1)), name: 'Канікули' };
+  }
+  store.save();
+  for (const e of engines.values()) e.loadProfile();
+  for (const p of store.profiles) if (p.enabled && getEngine(p.id)) statuses.set(p.id, getEngine(p.id).currentStatus());
+  pushStatus();
+}
+
 async function runSettings() {
   for (;;) {
     const on = autostartEnabled();
     const cur = store.getProfile(viewId);
+    const br = L.breakOn(store.loadSchedule(), new Date());
     const r = await ask({
       kind: 'settings', title: 'Налаштування',
       text: `Auto Meet ${VERSION}` + (cur ? ` · ${store.profileName(cur)}` : ''),
@@ -363,6 +401,7 @@ async function runSettings() {
         ] },
         { title: 'Система', tiles: [
           { value: 'autostart', icon: 'power', label: 'Автозапуск', toggle: on, sub: on ? 'Увімкнено' : 'Вимкнено' },
+          { value: 'pause', icon: 'pause', label: 'Канікули', toggle: !!br, sub: br ? L.breakLabel(br).replace(/^.* до /, 'До ') : 'Вимкнено' },
         ] },
       ],
       footer: [{ value: 'log', icon: 'file', label: 'Журнал (для розробників)' }],
@@ -371,6 +410,7 @@ async function runSettings() {
     if (!r) return;
     const eng = getEngine();
     if (r.value === 'autostart') { setAutostart(!on); }
+    else if (r.value === 'pause') { await runPause(); }
     else if (r.value === 'map') {
       if (!eng) continue;
       try { setBusy('Читаю курси Classroom…'); cur.unmatched = []; await eng.mapOptions(false); }
@@ -442,7 +482,7 @@ async function managerTick() {
     if (await store.updateSchedule()) { notify('Розклад оновлено.'); reloadAllAfterScheduleUpdate(); }
   }
   // субота без відомого дня: питаємо один раз для всіх облікових записів
-  if (L.weekday(now) === 5 && anyEnabled() && L.saturdayValue(now, store.state.saturdays || {}) === null &&
+  if (L.weekday(now) === 5 && anyEnabled() && !L.breakOn(store.loadSchedule(), now) && L.saturdayValue(now, store.state.saturdays || {}) === null &&
       !askedSat.has(L.isoDate(now))) {
     askedSat.add(L.isoDate(now));
     const ans = await ask({
