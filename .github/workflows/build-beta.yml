@@ -20,6 +20,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults: { run: { working-directory: beta } }
     steps:
       - uses: actions/checkout@v7
@@ -35,6 +36,7 @@ jobs:
   smoke:
     # Повні перевірки на справжньому Chromium і Electron (макетні Meet/Classroom): рушій, збої, UI, пакетована збірка.
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults: { run: { working-directory: beta } }
     steps:
       - uses: actions/checkout@v7
@@ -52,6 +54,7 @@ jobs:
   mac:
     needs: test
     runs-on: macos-latest
+    timeout-minutes: 45
     defaults: { run: { working-directory: beta } }
     steps:
       - uses: actions/checkout@v7
@@ -101,6 +104,7 @@ jobs:
   windows:
     needs: test
     runs-on: windows-latest
+    timeout-minutes: 30
     defaults: { run: { working-directory: beta } }
     steps:
       - uses: actions/checkout@v7
@@ -124,6 +128,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [mac, windows, smoke]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:

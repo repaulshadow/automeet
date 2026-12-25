@@ -16,7 +16,7 @@ const check = (n, ok, x = '') => { results.push(ok); console.log(`${ok ? 'OK  ' 
   check('показано обліковий запис КІ-31', /КІ-31/.test(await page.locator('#identity').innerText().catch(() => '')));
   check('версія з package.json у налаштуваннях', true, await app.evaluate(({ app }) => app.getVersion()));
   await page.locator('#settingsBtn').click(); await page.waitForTimeout(400);
-  check('налаштування: 6 плиток', (await page.locator('.tile').count()) === 6);
+  check('налаштування: 7 плиток', (await page.locator('.tile').count()) === 7);
   await page.getByRole('button', { name: /Курси Classroom/ }).click();
   await page.waitForTimeout(12000); // запускається браузер (Chromium), довідкова сторінка копіюється в папку даних
   check('браузер запущено, довідкова сторінка скопійована з asar', fs.existsSync(path.join(dir, 'browser-home.html')));

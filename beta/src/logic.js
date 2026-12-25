@@ -313,6 +313,26 @@ function effectiveDay(d, explicit) {
   return null;
 }
 
+// ---------- канікули ----------
+/** Канікули чи пауза, на які припадає день d (або null). sched.breaks = [{from, to, name}], дати включно. */
+function breakOn(sched, d) {
+  const iso = isoDate(d);
+  return ((sched && sched.breaks) || []).find((b) => b && parseIso(b.from) && parseIso(b.to) && b.from <= iso && iso <= b.to) || null;
+}
+function breakLabel(b) {
+  const d = parseIso(b.to);
+  return `${b.name || 'Канікули'} до ${pad(d.getDate())}.${pad(d.getMonth() + 1)}`;
+}
+/** «11.01» або «11.01.2027» → Date (без року — найближча така дата в майбутньому) або null. */
+function parseUserDate(text, now) {
+  const m = /^\s*(\d{1,2})[./](\d{1,2})(?:[./](\d{4}))?\s*$/.exec(text || '');
+  if (!m) return null;
+  const mk = (y) => { const x = new Date(y, +m[2] - 1, +m[1]); return x.getMonth() === +m[2] - 1 && x.getDate() === +m[1] ? x : null; };
+  let d = mk(m[3] ? +m[3] : now.getFullYear());
+  if (d && !m[3] && d <= startOfDay(now)) d = mk(now.getFullYear() + 1);
+  return d;
+}
+
 // ---------- час пар ----------
 function setHM(d, hm) {
   const [h, m] = hm.split(':').map(Number);
@@ -345,7 +365,7 @@ function labelOf(opts) {
 function dayPairs(sched, mySched, dayDate, explicit, subs) {
   const items = [];
   const day = effectiveDay(dayDate, explicit);
-  const periods = (day && mySched[day]) || {};
+  const periods = (day && !breakOn(sched, dayDate) && mySched[day]) || {};
   for (const pair of Object.keys(periods).sort((a, b) => a - b)) {
     const label = labelOf(periods[pair]);
     if (!label) continue;
@@ -375,6 +395,7 @@ function computeStatus(sched, mySched, now, explicit, subs) {
       const left = offset === 0 ? items.filter((x) => x.end > now).length : items.length;
       return {
         phase, target: (phase === 'during' ? it.end : it.start).getTime(),
+        start: it.start.getTime(), end: it.end.getTime(),
         pair: it.pair, label: it.label, startHM: fmtHM(it.start), endHM: fmtHM(it.end),
         dayOffset: offset, dayDate: `${pad(dayDate.getDate())}.${pad(dayDate.getMonth() + 1)}`,
         leftToday: offset === 0 ? left : 0,
@@ -387,7 +408,7 @@ function computeStatus(sched, mySched, now, explicit, subs) {
 
 /** Чи є ще пари сьогодні (для питання при автозапуску). */
 function pairsLeftToday(sched, mySched, now, explicit, subs) {
-  if (weekday(now) === 5 && saturdayValue(now, explicit) === null) return true;
+  if (weekday(now) === 5 && !breakOn(sched, now) && saturdayValue(now, explicit) === null) return true;
   return dayPairs(sched, mySched, startOfDay(now), explicit, subs).some((x) => x.end > now);
 }
 
@@ -415,5 +436,5 @@ module.exports = {
   DAYS, DURATION_MIN, isoDate, parseIso, weekday, startOfDay, addDays, isoWeek, weekParity,
   seqRatio, norm, tokSim, subjectScore, teacherBonus, parseOption, rank, normCode, filterByGroup,
   normName, surnameMatches, teacherSchedule, skeleton, sameTeacher, buildTeacherDirectory, findTeacher, groupCourse, groupsByCourse,
-  saturdayValue, effectiveDay, pairTimes, leaveTime, dayPairs, computeStatus, pairsLeftToday, buildOptions, labelOf,
+  saturdayValue, effectiveDay, breakOn, breakLabel, parseUserDate, pairTimes, leaveTime, dayPairs, computeStatus, pairsLeftToday, buildOptions, labelOf,
 };
