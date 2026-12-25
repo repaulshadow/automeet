@@ -1,7 +1,6 @@
 name: update-manifest
 
-# Кладіть у репозиторій як .github/workflows/update-manifest.yml
-# Після кожного завантаження файлів сам перерахує manifest.json.
+# Після кожної зміни в main сам перераховує manifest.json (контрольну суму schedule.json).
 on:
   push:
     branches: [main]
