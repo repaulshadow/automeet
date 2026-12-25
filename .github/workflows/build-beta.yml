@@ -1,7 +1,6 @@
 name: build-beta
 
-# Основна програма (Electron, папка beta/). Старий Python-скрипт у корені лишається
-# лише для тих, хто його вже встановив (автооновлення з main).
+# Програма Auto Meet (Electron, папка beta/).
 # Запуск: push у main/beta зі змінами в beta/, тег v*, або вручну: Actions -> build-beta -> Run workflow.
 on:
   workflow_dispatch:
