@@ -28,7 +28,6 @@
 |---|---|
 | Програма (Electron, без консолі) | [`beta/`](beta/) — докладно в [`beta/README.md`](beta/README.md) |
 | Розклад дзвінків і груп | `schedule.json` (оновлюється з гілки `main`, звірка SHA-256 через `manifest.json`) |
-| Стара Python-версія | `auto_meet.py`, `dashboard.html` — лишається для встановлених копій, які оновлюються з `main` |
 | Збірка й релізи | `.github/workflows/build-beta.yml` (тег `v*` → релізи з інсталяторами) |
 
 ## Для іншого навчального закладу
