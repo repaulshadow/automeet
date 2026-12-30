@@ -6,6 +6,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { EventEmitter } = require('events');
 const L = require('./logic');
+const M = require('./meet');
 
 const ASK_BEFORE_MIN = 10;
 const JOIN_BEFORE_MIN = 1;
@@ -51,6 +52,9 @@ class Engine extends EventEmitter {
     this.coursesCache = { t: 0, courses: [] };
     this.busy = new Set(); // активні входи на пари
     this.status = 'Очікування';
+    this.epoch = 0; // зростає при зупинці: усе, що чекало зі старим номером, скасовано
+    this.wakers = new Set();
+    this.failReason = new Map(); // назва пари -> чому не вдалося зайти
   }
 
   get label() { return this.store.profileName(this.p); }
@@ -88,6 +92,8 @@ class Engine extends EventEmitter {
     s.canSubstitute = this.isTeacher;
     s.mode = this.p.mode;
     s.text = this.status;
+    const br = L.breakOn(this.sched, new Date());
+    if (br) s.breakText = L.breakLabel(br);
     return s;
   }
 
@@ -225,7 +231,10 @@ class Engine extends EventEmitter {
     }
   }
   async shutdown() {
-    clearInterval(this.timer);
+    clearInterval(this.timer); this.timer = null;
+    await this.closeBrowser();
+  }
+  async closeBrowser() {
     clearTimeout(this.closeTimer);
     if (this.ctx) { try { await this.ctx.close(); } catch { /* ok */ } this.ctx = null; }
   }
@@ -367,91 +376,182 @@ class Engine extends EventEmitter {
     }
   }
 
-  async attend(name, courseUrl, endTime) {
+  /** Пауза, яку перериває stop(). */
+  wait(ms) {
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(t); this.wakers.delete(done); resolve(); };
+      const t = setTimeout(done, Math.max(0, ms));
+      this.wakers.add(done);
+    });
+  }
+
+  /**
+   * Вимикає мікрофон чи камеру на сторінці перед входом і ПІДТВЕРДЖУЄ це. true лише якщо видно, що вимкнено,
+   * або вмикати нічого (пристрою немає). «Кнопки не видно» вимкненням не вважається.
+   */
+  async ensureOff(page, kind, deadline) {
+    const key = `${MOD_KEY}+${M.KINDS[kind].key}`;
+    let unknownSince = 0;
+    while (Date.now() < deadline && !page.isClosed()) {
+      const st = await M.mediaState(page, kind);
+      if (st === 'off') return true;
+      if (st === 'on') {
+        unknownSince = 0;
+        await page.keyboard.press(key).catch(() => {});
+        const t = Date.now() + 1500;
+        while (Date.now() < t && (await M.mediaState(page, kind)) === 'on') await sleep(150);
+        // запасний варіант — клік, тільки якщо кнопка досі каже «увімкнено» (щоб не ввімкнути назад)
+        if ((await M.mediaState(page, kind)) === 'on') {
+          await this.clickFirst(page, M.KINDS[kind].on.map((l) => `[aria-label*="${l}" i]`), 500);
+          await sleep(500);
+        }
+        continue;
+      }
+      unknownSince = unknownSince || Date.now();
+      if (Date.now() - unknownSince > (this.noDeviceMs ?? 5000) && (st === 'problem' || await M.deviceMissing(page, kind))) return true;
+      await sleep(200);
+    }
+    return false;
+  }
+
+  async attend(name, courseUrl, endTime, epoch = this.epoch) {
+    const cancelled = () => epoch !== this.epoch;
+    const fail = (reason) => { this.failReason.set(name, reason); this.log(`${name}: ${reason}`); return false; };
     const ctx = await this.acquire();
-    const page = await ctx.newPage();
-    this.log(`Заходжу: ${name}`);
     this.busy.add(name);
-    this.setStatus(`На парі: ${name}`);
+    let page = null;
     try {
+      if (cancelled()) return false;
+      page = await ctx.newPage();
+      this.log(`Заходжу: ${name}`);
+      this.setStatus(`Заходжу: ${name}`);
       await page.goto(courseUrl);
       let meetHref = null;
       for (let i = 0; i < Math.max(1, Math.round((this.linkWaitMs ?? 20000) / 1000)) && !meetHref; i++) {
         meetHref = await page.evaluate(() => document.querySelector('a[href*="meet.google.com/"]')?.href || null);
         if (!meetHref) await page.waitForTimeout(1000);
       }
-      if (!meetHref) throw new Error('Не знайшов посилання на Meet на сторінці курсу');
+      if (!meetHref) return fail('на сторінці курсу немає посилання на Meet');
       await page.goto(meetHref);
 
-      const MIC = ['Turn off microphone', 'Вимкнути мікрофон', 'Отключить микрофон', 'Выключить микрофон'];
-      const CAM = ['Turn off camera', 'Вимкнути камеру', 'Отключить камеру', 'Выключить камеру'];
-      const sel = (labels) => labels.map((l) => `[aria-label*="${l}" i]`).join(',');
-      const isOn = async (labels) => { try { return await page.locator(sel(labels)).first().isVisible(); } catch { return false; } };
-      const toggleOff = async (labels, shortcut, attempts = 3, pause = 500) => {
-        for (let i = 0; i < attempts; i++) {
-          if (!(await isOn(labels))) return true;
-          await page.keyboard.press(shortcut);
-          await page.waitForTimeout(pause);
-          if (!(await isOn(labels))) return true;
-          await this.clickFirst(page, labels.map((l) => `[aria-label*="${l}" i]`), 1000);
-          await page.waitForTimeout(pause);
-        }
-        return !(await isOn(labels));
+      // 1. чекаємо, поки сторінка входу справді завантажиться
+      const joinBy = Date.now() + (this.joinWaitMs ?? 30000);
+      const joinVisible = async () => {
+        for (const sel of M.JOIN) { try { if (await page.locator(sel).first().isVisible()) return true; } catch { /* далі */ } }
+        return false;
       };
+      while (!(await joinVisible())) {
+        if (cancelled()) return false;
+        if (Date.now() > joinBy) return fail((await M.callState(page)) === 'blocked' ? 'Meet не дає приєднатися (можливо, дзвінок ще не почався)' : 'не знайшов кнопку входу в Meet');
+        await sleep(200);
+      }
 
-      await page.waitForTimeout(800);
-      try { await page.locator('body').click({ position: { x: 5, y: 5 }, timeout: 1500 }); } catch { /* не критично */ }
-      const micOff = await toggleOff(MIC, `${MOD_KEY}+d`);
-      const camOff = await toggleOff(CAM, `${MOD_KEY}+e`);
-      if (!micOff) this.notify(`Не вдалося вимкнути мікрофон: ${name}`);
-      if (!camOff) this.notify(`Не вдалося вимкнути камеру: ${name}`);
+      // 2. мікрофон і камера: без підтвердження, що вимкнено, не заходимо.
+      // (Сліпих кліків по сторінці «для фокусу» не робимо: вони можуть влучити в кнопку входу.)
+      const mediaBy = Date.now() + (this.mediaWaitMs ?? 20000);
+      for (const kind of ['mic', 'cam']) {
+        if (!(await this.ensureOff(page, kind, mediaBy))) return cancelled() ? false : fail(`не вдалося підтвердити, що ${M.KINDS[kind].acc} вимкнено`);
+      }
+      // останній погляд безпосередньо перед натисканням
+      for (const kind of ['mic', 'cam']) if ((await M.mediaState(page, kind)) === 'on') return fail(`${M.KINDS[kind].title} знову вмикається перед входом`);
+      if (cancelled()) return false;
+      if (!(await this.clickFirst(page, M.JOIN, 5000))) return fail('не вдалося натиснути кнопку входу в Meet');
 
-      const ok = await this.clickFirst(page, [
-        'button:has-text("Join now")', 'button:has-text("Ask to join")',
-        'button:has-text("Приєднатися")', 'button:has-text("Попросити приєднатися")',
-        'button:has-text("Присоединиться")', 'button:has-text("Попросить войти")'], 15000);
-      if (!ok) { this.log(`Не знайшов кнопку входу: ${name}`); return false; }
-
+      // 3. стежимо за дзвінком до кінця пари
       const sched = this.sched || this.store.loadSchedule();
       const day = L.startOfDay(new Date(endTime - 60000));
       const starts = Object.keys(sched.bells).map((p) => L.pairTimes(sched, p, day)[0].getTime());
-      await sleep(Math.max(0, L.leaveTime(sched, endTime, starts) - Date.now()));
-      await this.clickFirst(page, ['[aria-label*="Leave call" i]', '[aria-label*="Вийти з дзвінка" i]',
-        '[aria-label*="Покинуть" i]'], 3000);
+      const leaveAt = L.leaveTime(sched, endTime, starts);
+      const clickedAt = Date.now();
+      let admitted = false, goneSince = 0, warnedWait = false, warnedGone = false;
+      this.setStatus(`Чекаю, поки впустять: ${name}`);
+      while (Date.now() < leaveAt) {
+        if (cancelled()) return false;
+        if (page.isClosed()) { this.notify(`Вкладку з парою закрито, більше на неї не заходжу: ${name}`); return true; }
+        const cs = await M.callState(page);
+        if (cs === 'in') {
+          if (!admitted) {
+            admitted = true;
+            this.log(`У дзвінку: ${name}`);
+            this.setStatus(`На парі: ${name}`);
+            // Meet інколи відновлює пристрої після входу; перевіряємо один раз, далі людина керує сама
+            for (const kind of ['mic', 'cam']) {
+              if ((await M.mediaState(page, kind, true)) !== 'on') continue;
+              await page.keyboard.press(`${MOD_KEY}+${M.KINDS[kind].key}`).catch(() => {});
+              await sleep(700);
+              if ((await M.mediaState(page, kind, true)) === 'on') this.notify(`Увага, на парі ввімкнено ${M.KINDS[kind].acc}: ${name}`);
+            }
+          } else if (warnedGone) { warnedGone = false; this.setStatus(`На парі: ${name}`); }
+          goneSince = 0;
+        } else if (!admitted) {
+          if (cs === 'blocked') return fail('Meet не дає приєднатися (можливо, дзвінок ще не почався)');
+          if (!warnedWait && Date.now() - clickedAt > (this.admitWarnMs ?? 90000)) {
+            warnedWait = true;
+            this.notify(`Досі не впустили на пару: ${name}. Перевірте вікно браузера.`);
+          }
+        } else {
+          goneSince = goneSince || Date.now();
+          if (!warnedGone && Date.now() - goneSince > (this.goneWarnMs ?? 15000)) {
+            // вкладку не чіпаємо: людина може натиснути «Приєднатися знову»
+            warnedGone = true;
+            this.setStatus(`Дзвінок перервався: ${name}`);
+            this.notify(`Дзвінок завершився раніше кінця пари: ${name}`);
+          }
+        }
+        await this.wait(Math.min(Date.now() - clickedAt < 60000 ? 1000 : 5000, Math.max(0, leaveAt - Date.now())));
+      }
+      if (!admitted) this.log(`На пару так і не впустили: ${name}`);
+      await this.clickFirst(page, M.LEAVE_SELECTORS, 3000);
       return true;
     } catch (e) {
-      this.log('Помилка: ' + e.message);
-      return false;
+      if (cancelled()) return false;
+      return fail('помилка: ' + cleanError(e));
     } finally {
-      try { await page.close(); } catch { /* ok */ }
+      if (page) { try { await page.close(); } catch { /* ok */ } }
       this.busy.delete(name);
       this.release();
-      this.log(`Вийшов: ${name}`);
-      this.setStatus(this.busy.size ? `На парі: ${[...this.busy][0]}` : 'Чекаю наступної пари');
+      if (cancelled() && this.ctxUsers === 0) await this.closeBrowser();
+      if (page) this.log(`Вийшов: ${name}`);
+      this.setStatus(this.busy.size ? `На парі: ${[...this.busy][0]}` : this.timer ? 'Чекаю наступної пари' : 'Очікування');
     }
   }
 
   /** Заходить на пару з повторами: якщо вхід не вдався (немає посилання, збій мережі), пробує ще
    *  кілька разів, поки до кінця пари лишається більше 5 хвилин. Повідомляє лише про остаточну невдачу. */
-  async attendReliably(name, courseUrl, endTime) {
+  async attendReliably(name, courseUrl, endTime, epoch = this.epoch) {
+    this.failReason.delete(name);
     for (let attempt = 1; attempt <= 4; attempt++) {
-      if (await this.attend(name, courseUrl, endTime)) return true;
+      if (epoch !== this.epoch) return false;
+      try { if (await this.attend(name, courseUrl, endTime, epoch)) return true; }
+      catch (e) { this.failReason.set(name, cleanError(e)); this.log('Помилка: ' + cleanError(e)); } // не запустився браузер
+      if (epoch !== this.epoch) return false;
       if (endTime - Date.now() < 5 * 60000) break;
-      if (attempt < 4) { this.log(`Повторна спроба входу (${attempt}/3): ${name}`); await sleep(this.retryPauseMs ?? 30000); }
+      if (attempt < 4) { this.log(`Повторна спроба входу (${attempt}/3): ${name}`); await this.wait(this.retryPauseMs ?? 30000); }
     }
-    this.notify(`Не вдалося зайти: ${name}`);
+    if (epoch !== this.epoch) return false;
+    const why = this.failReason.get(name);
+    this.notify(`Не вдалося зайти: ${name}${why ? ` (${why})` : ''}. Зайдіть вручну.`);
     return false;
   }
 
   // ---------- планувальник ----------
   start() {
-    this.stop();
+    clearInterval(this.timer);
     this.setStatus('Чекаю наступної пари');
     const run = () => this.tick().catch((e) => this.log('Планувальник: ' + e.message));
     run();
     this.timer = setInterval(run, 20000);
   }
-  stop() { clearInterval(this.timer); this.timer = null; }
+  /** Зупиняє обліковий запис: скасовує і поточну пару, і ті, що вже чекають свого часу. */
+  stop() {
+    clearInterval(this.timer); this.timer = null;
+    this.epoch++;
+    this.started.clear(); // якщо ввімкнути знову до кінця пари — зайде
+    for (const w of [...this.wakers]) w();
+    const lost = this.subs.filter((s) => new Date(s.end) > new Date());
+    this.subs = [];
+    if (lost.length) this.notify(`Заміну скасовано: ${lost.map((s) => s.label).join(', ')}`);
+  }
 
   async tick() {
     if (this.ticking) return;
@@ -461,7 +561,7 @@ class Engine extends EventEmitter {
       this.emit('status', this.currentStatus());
 
       const day = L.effectiveDay(now, this.explicitSaturdays);
-      const periods = (day && this.mySched[day]) || {};
+      const periods = (day && !L.breakOn(this.sched, now) && this.mySched[day]) || {};
       for (const [pair, options] of Object.entries(periods)) {
         const [start, end] = L.pairTimes(this.sched, pair, L.startOfDay(now));
         const key = `${L.isoDate(now)}-${pair}`;
@@ -476,6 +576,7 @@ class Engine extends EventEmitter {
 
   async handlePair(pair, options, start, end) {
     const st = this.p;
+    const epoch = this.epoch;
     st.last = st.last || {};
     const eff = L.effectiveDay(start, this.explicitSaturdays);
     const groupDayKey = `${L.DAYS.indexOf(eff) >= 0 ? L.DAYS.indexOf(eff) : L.weekday(start)}-${pair}`;
@@ -521,8 +622,10 @@ class Engine extends EventEmitter {
     if (!chosen) return;
     const url = (st.map || {})[chosen];
     if (!url) { this.notify(`Немає курсу для «${chosen}». Відкрийте Налаштування → Прив'язати курси.`); return; }
-    await sleep(Math.max(0, start.getTime() - JOIN_BEFORE_MIN * 60000 - Date.now()));
-    await this.attendReliably(chosen, url, end.getTime());
+    await this.wait(start.getTime() - JOIN_BEFORE_MIN * 60000 - Date.now());
+    if (epoch !== this.epoch) return; // обліковий запис вимкнули, поки чекали
+    if (L.breakOn(this.sched, start)) { this.started.delete(`${L.isoDate(start)}-${pair}`); return; } // щойно ввімкнули паузу
+    await this.attendReliably(chosen, url, end.getTime(), epoch);
   }
 
   // ---------- заміна пари ----------
@@ -550,10 +653,11 @@ class Engine extends EventEmitter {
     this.subs.push({ pair, start: new Date(start).toISOString(), end: new Date(end).toISOString(), label });
     this.notify(`Заміна: зайду на «${label}» о ${new Date(start).toTimeString().slice(0, 5)}.`);
     this.log(`Заміна додана: ${label}`);
+    const epoch = this.epoch;
     (async () => {
-      await sleep(Math.max(0, start - JOIN_BEFORE_MIN * 60000 - Date.now()));
-      await this.attendReliably(label, url, end);
-    })();
+      await this.wait(start - JOIN_BEFORE_MIN * 60000 - Date.now());
+      if (epoch === this.epoch) await this.attendReliably(label, url, end, epoch);
+    })().catch((e) => this.log('Заміна: ' + e.message));
     this.emit('status', this.currentStatus());
   }
 }

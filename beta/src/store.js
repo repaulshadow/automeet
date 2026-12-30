@@ -77,11 +77,12 @@ class Store {
   }
   reset() { this.state = {}; try { fs.unlinkSync(this.stateFile); } catch { /* ok */ } }
 
+  /** Розклад; власна пауза користувача (state.pause) додається до канікул зі schedule.json. */
   loadSchedule() {
     const own = this._readJson(this.scheduleFile, null);
-    if (own && own.groups) return own;
-    const b = this._readJson(path.join(this.bundled, 'schedule.json'), null);
-    return b;
+    const s = own && own.groups ? own : this._readJson(path.join(this.bundled, 'schedule.json'), null);
+    if (s && this.state.pause) s.breaks = [...(Array.isArray(s.breaks) ? s.breaks : []), this.state.pause];
+    return s;
   }
 
   log(line) {
